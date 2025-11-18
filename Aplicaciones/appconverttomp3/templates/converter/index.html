@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Convertir M4A a MP3</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body { font-family: system-ui, Arial, sans-serif; margin: 24px; color: #1f2937; }
+    .container { max-width: 720px; margin: 0 auto; }
+    .dropzone {
+      border: 2px dashed #9ca3af; border-radius: 12px; padding: 28px; text-align: center;
+      background: #f9fafb; color: #4b5563; transition: 0.2s ease;
+    }
+    .dropzone.dragover { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
+    .actions { display: flex; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
+    button, .btn {
+      background: #2563eb; color: white; border: none; border-radius: 8px; padding: 10px 16px; cursor: pointer;
+    }
+    .btn.secondary { background: #6b7280; }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .hint { font-size: 14px; color: #6b7280; margin-top: 8px; }
+    ul { list-style: none; padding: 0; margin: 12px 0 0; }
+    li {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 10px; border: 1px solid #e5e7eb; border-radius: 8px; margin-top: 8px; background: white;
+      font-size: 14px;
+    }
+    .count { margin-top: 8px; color: #374151; font-weight: 600; }
+    .error { color: #b91c1c; background: #fee2e2; border: 1px solid #fecaca; padding: 8px 10px; border-radius: 8px; margin-top: 10px; display: none; }
+    .success { color: #065f46; background: #d1fae5; border: 1px solid #a7f3d0; padding: 8px 10px; border-radius: 8px; margin-top: 10px; display: none; }
+    .remove { background: transparent; color: #ef4444; border: none; cursor: pointer; }
+    .small { font-size: 12px; color: #6b7280; }
+    .progress-text { 
+      color: #059669; font-weight: 600; margin-left: 8px; 
+      transition: all 0.3s ease;
+    }
+    .file-name { display: flex; align-items: center; }
+    .converting { background: #fef3c7 !important; border-color: #f59e0b !important; }
+    .completed { background: #d1fae5 !important; border-color: #10b981 !important; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Convertidor de M4A a MP3</h1>
+    <p class="hint">Arrastra hasta 100 archivos .m4a o haz clic para seleccionarlos. Al convertir, se descargará un ZIP con los MP3.</p>
+
+    <!-- Dropzone / Selector -->
+    <div id="dropzone" class="dropzone">
+      <p><strong>Arrastra y suelta tus archivos aquí</strong></p>
+      <p class="small">o</p>
+      <button id="pickBtn" type="button" class="btn">Seleccionar archivos</button>
+      <input id="fileInput" type="file" name="audio_files" accept=".m4a" multiple style="display:none" />
+    </div>
+
+    <!-- Estado / Lista -->
+    <div class="count" id="fileCount">0 archivos seleccionados</div>
+
+    <!-- NUEVA Botonera arriba (solo aparece cuando hay archivos) -->
+    <div class="actions" id="topActions" style="display: none;">
+      <button id="convertBtnTop" type="button" class="btn" disabled>Convertir a MP3</button>
+      <button id="clearBtnTop" type="button" class="btn secondary">Limpiar lista</button>
+    </div>
+
+    <ul id="fileList"></ul>
+
+    <div class="error" id="errorBox"></div>
+    <div class="success" id="successBox"></div>
+
+    <!-- Acciones originales (abajo) -->
+    <div class="actions">
+      <button id="convertBtn" type="button" class="btn" disabled>Convertir a MP3</button>
+      <button id="clearBtn" type="button" class="btn secondary">Limpiar lista</button>
+    </div>
+  </div>
+
+  <script>
+    // Config
+    const MAX_FILES = 100;
+    const VALID_EXT = ['.m4a'];
+
+    // Elementos
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('fileInput');
+    const pickBtn = document.getElementById('pickBtn');
+    const convertBtn = document.getElementById('convertBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const convertBtnTop = document.getElementById('convertBtnTop');
+    const clearBtnTop = document.getElementById('clearBtnTop');
+    const topActions = document.getElementById('topActions');
+    const fileListEl = document.getElementById('fileList');
+    const fileCountEl = document.getElementById('fileCount');
+    const errorBox = document.getElementById('errorBox');
+    const successBox = document.getElementById('successBox');
+
+    // Estado
+    let selectedFiles = [];
+    let isConverting = false;
+
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.style.display = 'block';
+      successBox.style.display = 'none';
+    }
+    function showSuccess(msg) {
+      successBox.textContent = msg;
+      successBox.style.display = 'block';
+      errorBox.style.display = 'none';
+    }
+    function clearMessages() {
+      errorBox.style.display = 'none';
+      successBox.style.display = 'none';
+    }
+
+    function hasValidExtension(name) {
+      const lower = name.toLowerCase();
+      return VALID_EXT.some(ext => lower.endsWith(ext));
+    }
+
+    // Sincronizar estado de todos los botones
+    function syncButtons() {
+      const hasFiles = selectedFiles.length > 0;
+      const disabled = selectedFiles.length === 0 || isConverting;
+      const text = isConverting ? 'Convirtiendo...' : 'Convertir a MP3';
+      
+      convertBtn.disabled = disabled;
+      convertBtn.textContent = text;
+      convertBtnTop.disabled = disabled;
+      convertBtnTop.textContent = text;
+      
+      // Mostrar/ocultar botonera superior
+      topActions.style.display = hasFiles ? 'flex' : 'none';
+    }
+
+    function renderList() {
+      fileListEl.innerHTML = '';
+      selectedFiles.forEach((f, idx) => {
+        const li = document.createElement('li');
+        li.setAttribute('data-index', idx);
+        
+        const fileNameDiv = document.createElement('div');
+        fileNameDiv.className = 'file-name';
+        
+        const fileName = document.createElement('span');
+        fileName.textContent = f.name;
+        
+        const progressText = document.createElement('span');
+        progressText.className = 'progress-text';
+        progressText.textContent = '';
+        
+        fileNameDiv.appendChild(fileName);
+        fileNameDiv.appendChild(progressText);
+        
+        const removeBtn = document.createElement('button');
+        removeBtn.className = 'remove';
+        removeBtn.textContent = 'Quitar';
+        removeBtn.addEventListener('click', () => {
+          if (isConverting) return; // No permitir quitar durante conversión
+          selectedFiles.splice(idx, 1);
+          renderList();
+          syncButtons();
+        });
+        
+        li.appendChild(fileNameDiv);
+        li.appendChild(removeBtn);
+        fileListEl.appendChild(li);
+      });
+      
+      fileCountEl.textContent = `${selectedFiles.length} archivo(s) seleccionados`;
+    }
+
+    function addFiles(fileList) {
+      clearMessages();
+      const incoming = Array.from(fileList);
+
+      // Validación por extensión
+      const invalid = incoming.filter(f => !hasValidExtension(f.name));
+      if (invalid.length > 0) {
+        showError(`Solo se permiten archivos .m4a. Archivos inválidos: ${invalid.map(f => f.name).join(', ')}`);
+        return;
+      }
+
+      // Unir y truncar al máximo permitido
+      const combined = [...selectedFiles, ...incoming];
+      if (combined.length > MAX_FILES) {
+        showError(`Máximo ${MAX_FILES} archivos. Seleccionaste ${combined.length}.`);
+        // Aceptar solo los que faltan
+        selectedFiles = combined.slice(0, MAX_FILES);
+      } else {
+        selectedFiles = combined;
+      }
+
+      renderList();
+      syncButtons();
+    }
+
+    // Simular progreso por archivo
+    async function simulateProgress(index, li) {
+      return new Promise(resolve => {
+        const progressEl = li.querySelector('.progress-text');
+        li.classList.add('converting');
+        
+        let pct = 0;
+        const interval = setInterval(() => {
+          pct += Math.random() * 15 + 5; // Incremento aleatorio entre 5-20%
+          if (pct > 100) pct = 100;
+          
+          progressEl.textContent = `${Math.round(pct)}%`;
+          
+          if (pct >= 100) {
+            clearInterval(interval);
+            li.classList.remove('converting');
+            li.classList.add('completed');
+            progressEl.textContent = '✓ Completado';
+            resolve();
+          }
+        }, 150 + Math.random() * 200); // Velocidad variable
+      });
+    }
+
+    // Drag & Drop
+    ['dragenter', 'dragover'].forEach(evt => {
+      dropzone.addEventListener(evt, e => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.add('dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach(evt => {
+      dropzone.addEventListener(evt, e => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.remove('dragover');
+      });
+    });
+    dropzone.addEventListener('drop', e => {
+      const dt = e.dataTransfer;
+      if (dt && dt.files) addFiles(dt.files);
+    });
+
+    // Botón seleccionar
+    pickBtn.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files?.length) addFiles(fileInput.files);
+      fileInput.value = '';
+    });
+
+    // Limpiar (ambos botones)
+    function clearFiles() {
+      if (isConverting) return;
+      selectedFiles = [];
+      renderList();
+      syncButtons();
+      clearMessages();
+    }
+    clearBtn.addEventListener('click', clearFiles);
+    clearBtnTop.addEventListener('click', clearFiles);
+
+    // CSRF util para Django
+    function getCookie(name) {
+      const value = `; ${document.cookie}`;
+      const parts = value.split(`; ${name}=`);
+      if (parts.length === 2) return parts.pop().split(';').shift();
+    }
+    const csrftoken = getCookie('csrftoken');
+
+    // Convertir (ambos botones)
+    async function convertFiles() {
+      clearMessages();
+      if (selectedFiles.length === 0 || isConverting) return;
+
+      const formData = new FormData();
+      selectedFiles.forEach(f => formData.append('audio_files', f));
+
+      isConverting = true;
+      syncButtons();
+
+      try {
+        // Simular progreso visual para cada archivo
+        const lis = fileListEl.querySelectorAll('li');
+        const progressPromises = [];
+        
+        // Iniciar progreso de todos los archivos con delays escalonados
+        lis.forEach((li, index) => {
+          setTimeout(() => {
+            progressPromises.push(simulateProgress(index, li));
+          }, index * 100); // Delay de 100ms entre cada archivo
+        });
+
+        // Esperar a que termine la simulación de progreso
+        await Promise.all(progressPromises);
+
+        // Ahora hacer el fetch real al servidor
+        const resp = await fetch(window.location.pathname, {
+          method: 'POST',
+          headers: { 'X-CSRFToken': csrftoken },
+          body: formData,
+        });
+
+        if (!resp.ok) {
+          const text = await resp.text();
+          throw new Error(text || `Error ${resp.status}`);
+        }
+
+        // Recibir ZIP y descargar
+        const blob = await resp.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'convertidos_mp3.zip';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+
+        showSuccess('¡Conversión completada! Se descargó el archivo ZIP.');
+        
+        // Opcional: limpiar la lista después de conversión exitosa
+        setTimeout(() => {
+          clearFiles();
+        }, 2000);
+
+      } catch (err) {
+        showError(`Ocurrió un error al convertir: ${err.message}`);
+        // Resetear estado visual en caso de error
+        const lis = fileListEl.querySelectorAll('li');
+        lis.forEach(li => {
+          li.classList.remove('converting', 'completed');
+          li.querySelector('.progress-text').textContent = '';
+        });
+      } finally {
+        isConverting = false;
+        syncButtons();
+      }
+    }
+
+    convertBtn.addEventListener('click', convertFiles);
+    convertBtnTop.addEventListener('click', convertFiles);
+
+    // Inicial
+    renderList();
+    syncButtons();
+  </script>
+</body>
+</html>
