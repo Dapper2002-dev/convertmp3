@@ -1,0 +1,29 @@
+# Directorio del Entorno Virtual (VENV)
+venv/
+.venv/
+env/
+/lib/
+/include/
+/bin/
+
+# Archivos de Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Base de datos local (SQLite)
+# Es crucial NO subir la base de datos de desarrollo
+db.sqlite3
+
+# Archivos estáticos recolectados (Django)
+/static_files/
+
+# Archivos de Medios/Media (Archivos subidos por usuarios)
+/media/
+
+# Archivos de Configuración Sensible
+# Esta es la parte más importante para la seguridad
+settings_local.py
+.env
+*.log
